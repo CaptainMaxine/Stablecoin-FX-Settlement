@@ -2,7 +2,7 @@
 
 A zero-cost, local learning MVP that ranks **synthetic** stablecoin settlement routes. It is designed to help explain routing, execution quality, controls, resilience, and auditability in an interview. It does not trade or move money.
 
-The MVP intentionally focuses on one `USD → BRL` corridor, matching the pilot proposed in the technical design. It uses deterministic local data and requires no API key or paid service.
+The MVP intentionally focuses on one `USD → BRL` corridor, matching the pilot proposed in the technical design. Live mode uses four public sources without paid services or secrets; every missing or unimplemented input remains visibly modeled or synthetic.
 
 ## Truth boundary
 
@@ -15,6 +15,7 @@ Those documents use forward-looking language such as “solution,” “roadmap,
 ### Newly built in this repository
 
 - A deterministic Python route generator using synthetic venue/bridge data
+- Optional live adapters for BCB PTAX, Coinbase public order books, Curve 3pool, and Circle CCTP fees/status
 - Hard pre-trade gates for amount, asset policy, synthetic KYB/KYT, and peg-deviation scenarios
 - A configurable weighted score for cost, latency, reliability, and compliance
 - Primary and fallback route selection
@@ -23,7 +24,18 @@ Those documents use forward-looking language such as “solution,” “roadmap,
 
 ### Explicitly not implemented
 
-Live pricing, real liquidity, wallet signing, chain/RPC calls, bridge or exchange APIs, actual KYC/KYB/KYT or sanctions screening, exposure aggregation, signed policy instructions, custody, EMI/off-ramp integration, transaction execution, settlement finality, reconciliation, SLO monitoring, database persistence, authentication, production security, and predictive/ML/AI agents.
+Executable liquidity guarantees, wallet signing, chain/RPC calls, authenticated trading, actual KYC/KYB/KYT or sanctions screening, exposure aggregation, signed policy instructions, custody, EMI/off-ramp integration, transaction execution, settlement finality, reconciliation, SLO monitoring, database persistence, authentication, production security, and predictive/ML/AI agents. Account-level exchange fees, Brazil off-ramp pricing, route latency/reliability, and price impact remain absent or modeled.
+
+## Live data and provenance
+
+| Adapter | Endpoint/use | What it does not prove |
+|---|---|---|
+| Banco Central do Brasil PTAX | Latest observation from the PTAX OData period endpoint | Reference BRL/USD rate, not an executable customer FX quote |
+| Coinbase Exchange | Public L2 `USDT-USD` and `USDT-USDC` books | USD→USDC is a derived two-leg estimate; account-specific taker fees and atomic execution are excluded |
+| Curve | Public Ethereum 3pool balances, TVL, and `usdPrice` fields | Price impact remains a model; API liquidity is not guaranteed executable liquidity |
+| Circle CCTP | Ethereum-domain-0 → Base-domain-6 fee endpoint; optional message lookup | A fee/status response does not execute or guarantee a transfer |
+
+The app caches live snapshots for 60 seconds. Each source fails independently. If one is unavailable, the affected fields fall back to deterministic local inputs and the Live Data tab reports the failure. Route rows display `data_quality` and `source_note` so hybrid results cannot be mistaken for fully live quotes.
 
 ## Run locally
 
@@ -54,6 +66,7 @@ If `pytest` is not installed: `python3 -m pip install pytest`.
 6. Expire KYB, raise KYT risk to 70, or push peg deviation above 50 bps; all routes stop.
 7. Set amount above `$1m`; all routes stop rather than silently bypassing a control.
 8. Download the audit event and explain why reproducibility and decision lineage matter.
+9. Open **Live data** and identify which fields are live, derived, modeled, or synthetic.
 
 ## Learn each module
 
