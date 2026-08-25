@@ -46,6 +46,8 @@ class Route:
     allowed: bool
     gate_reason: str
     score: float = 0.0
+    data_quality: str = "synthetic"
+    source_note: str = "deterministic local model"
 
     @property
     def total_cost_usd(self) -> float:
@@ -58,7 +60,8 @@ def _rng(amount: float, corridor: str) -> random.Random:
 
 
 def generate_routes(amount: float, corridor: str, restricted_asset: str = "None", *,
-                    kyb_valid: bool = True, kyt_risk: int = 10, peg_deviation_bps: int = 2) -> list[Route]:
+                    kyb_valid: bool = True, kyt_risk: int = 10, peg_deviation_bps: int = 2,
+                    live_data: dict | None = None) -> list[Route]:
     """Generate seeded synthetic quotes and apply simple pre-trade gates."""
     if amount <= 0:
         raise ValueError("Amount must be greater than zero")
@@ -71,8 +74,26 @@ def generate_routes(amount: float, corridor: str, restricted_asset: str = "None"
             for bridge, bridge_data in BRIDGES.items():
                 if asset not in bridge_data["assets"]:
                     continue
-                slippage = 0.8 + (amount / venue_data["depth"]) * 10_000 * 0.18 + rng.uniform(0, 2.2)
-                fee = amount * venue_data["fee_bps"] / 10_000 + bridge_data["fee_usd"] + rng.uniform(0.05, 0.35)
+                depth = venue_data["depth"]
+                slippage = 0.8 + (amount / depth) * 10_000 * 0.18 + rng.uniform(0, 2.2)
+                live_sources = []
+                if live_data and venue == "Coinbase" and asset in live_data.get("coinbase", {}):
+                    quote = live_data["coinbase"][asset]
+                    slippage = quote["deviation_bps"]
+                    live_sources.append(f"Coinbase {quote['path']} @ {quote['timestamp']}")
+                if live_data and venue == "Curve" and asset in live_data.get("curve", {}).get("assets", {}):
+                    pool_asset = live_data["curve"]["assets"][asset]
+                    depth = max(pool_asset["balance_usd"], 1)
+                    slippage = abs(pool_asset["usd_price"] - 1) * 10_000 + (amount / depth) * 10_000 * 0.18
+                    live_sources.append(f"Curve 3pool balance ${depth:,.0f}; price-impact modeled")
+
+                bridge_fee = bridge_data["fee_usd"]
+                if live_data and bridge == "CCTP" and live_data.get("cctp", {}).get("fast_fee_bps") is not None:
+                    bridge_fee = amount * live_data["cctp"]["fast_fee_bps"] / 10_000
+                    live_sources.append(f"Circle CCTP live fast fee {live_data['cctp']['fast_fee_bps']:.2f} bps")
+                fee = amount * venue_data["fee_bps"] / 10_000 + bridge_fee
+                if not live_sources:
+                    fee += rng.uniform(0.05, 0.35)
                 latency = round(bridge_data["latency"] * rng.uniform(0.85, 1.20))
                 reliability = min(99.9, bridge_data["reliability"] + (asset_data["base_reliability"] - 97) * 0.15)
                 reasons = []
@@ -92,7 +113,9 @@ def generate_routes(amount: float, corridor: str, restricted_asset: str = "None"
                 route_id = f"{asset}-{venue}-{bridge}"
                 routes.append(Route(route_id, asset, venue, bridge, amount, round(fee, 2), round(slippage, 2), latency,
                                     round(reliability, 2), asset_data["compliance"], allowed,
-                                    "; ".join(reasons) if reasons else "passed"))
+                                    "; ".join(reasons) if reasons else "passed", 0.0,
+                                    "hybrid live + modeled" if live_sources else "synthetic",
+                                    "; ".join(live_sources) if live_sources else "deterministic local model"))
     return routes
 
 
